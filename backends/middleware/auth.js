@@ -30,8 +30,16 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
-    if (user.status !== 'APPROVED') {
-      return res.status(403).json({ error: 'Account not approved' });
+    // Allow users who are PENDING to use general features
+    // Only explicitly block REJECTED users
+    if (user.status === 'REJECTED') {
+      return res.status(403).json({ error: 'Account rejected' });
+    }
+
+    if (user.status === 'PENDING') {
+      console.warn(`Pending user access: ${user.email}`);
+      // attach pending flag so handlers (if needed) can treat specially
+      user.isPending = true;
     }
 
     req.user = user;

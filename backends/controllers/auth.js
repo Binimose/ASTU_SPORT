@@ -83,8 +83,9 @@ const login = async (req, res) => {
       return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    if (user.status !== 'APPROVED') {
-      return res.status(403).json({ error: 'Account not approved yet' });
+    // Allow PENDING users to login; only block REJECTED accounts
+    if (user.status === 'REJECTED') {
+      return res.status(403).json({ error: 'Account rejected' });
     }
 
     const token = generateToken(user.id);

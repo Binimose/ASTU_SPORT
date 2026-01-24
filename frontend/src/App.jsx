@@ -2,7 +2,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 
 // Auth pages
-import Login from './pages/Login';
+import Login from './pages/user/Login';
 import Register from './pages/Register';
 
 // Layouts
@@ -18,10 +18,16 @@ import MatchesAndEvents from './pages/admin/MatchesAndEvents';
 import LeagueStandings from './pages/admin/LeagueStandings';
 import TeamsAndParticipants from './pages/admin/TeamsAndParticipants';
 import PollsAndVotes from './pages/admin/PollsAndVotes';
-import Injuries from './pages/admin/Injuries';
+import AdminInjuries from './pages/admin/Injuries';
 
 // User pages
 import Dashboard from './pages/user/Dashboard';
+import Profile from './pages/user/Profile';
+import UserInjuries from './pages/user/Injuries';
+import Polls from './pages/user/Polls';
+import Standings from './pages/user/Standings';
+import Fixtures from './pages/user/Fixtures';
+import MyTeam from './pages/user/MyTeam';
 
 function App() {
   return (
@@ -49,13 +55,19 @@ function App() {
               <Route path="/admin/teams" element={<TeamsAndParticipants />} />
               <Route path="/admin/polls" element={<PollsAndVotes />} />
               <Route path="/admin/votes" element={<PollsAndVotes />} />
-              <Route path="/admin/injuries" element={<Injuries />} />
+              <Route path="/admin/injuries" element={<AdminInjuries />} />
             </Route>
           </Route>
 
           {/* -------- USER ROUTES -------- */}
           <Route element={<UserLayout />}>
             <Route path="/user/dashboard" element={<Dashboard />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/injuries" element={<UserInjuries />} />
+            <Route path="/polls" element={<Polls />} />
+            <Route path="/standings" element={<Standings />} />
+            <Route path="/fixtures" element={<Fixtures />} />
+            <Route path="/my-team" element={<MyTeam />} />
             {/* add more user routes here */}
           </Route>
 
