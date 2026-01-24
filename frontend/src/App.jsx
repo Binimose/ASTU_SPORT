@@ -67,6 +67,7 @@ function App() {
             <Route path="/polls" element={<Polls />} />
             <Route path="/standings" element={<Standings />} />
             <Route path="/fixtures" element={<Fixtures />} />
+            <Route path="/matches" element={<Fixtures />} />
             <Route path="/my-team" element={<MyTeam />} />
             {/* add more user routes here */}
           </Route>
