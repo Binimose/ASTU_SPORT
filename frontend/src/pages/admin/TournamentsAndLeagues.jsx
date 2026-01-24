@@ -14,6 +14,12 @@ export default function TournamentsAndLeagues() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editingTournamentId, setEditingTournamentId] = useState(null);
+  const [notification, setNotification] = useState(null);
+  const [showDetailModal, setShowDetailModal] = useState(false);
+  const [detailTournament, setDetailTournament] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -26,38 +32,38 @@ export default function TournamentsAndLeagues() {
   });
 
   // Fetch tournaments + teams on mount
+  const fetchData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) throw new Error('Not authenticated');
+
+      // Fetch tournaments
+      const tourRes = await fetch('http://localhost:5000/api/tournaments', {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (!tourRes.ok) throw new Error('Failed to load tournaments');
+      const tourData = await tourRes.json();
+      setTournaments(Array.isArray(tourData) ? tourData : tourData.tournaments || []);
+
+      // Fetch teams (for selection)
+      const teamRes = await fetch('http://localhost:5000/api/teams', {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      if (!teamRes.ok) throw new Error('Failed to load teams');
+      const teamData = await teamRes.json();
+      setTeams(Array.isArray(teamData) ? teamData : teamData.teams || []);
+
+    } catch (err) {
+      console.error(err);
+      setError(err.message || 'Failed to load data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const token = localStorage.getItem('token');
-        if (!token) throw new Error('Not authenticated');
-
-        // Fetch tournaments
-        const tourRes = await fetch('http://localhost:5000/api/tournaments', {
-          headers: { 'Authorization': `Bearer ${token}` },
-        });
-        if (!tourRes.ok) throw new Error('Failed to load tournaments');
-        const tourData = await tourRes.json();
-        setTournaments(Array.isArray(tourData) ? tourData : tourData.tournaments || []);
-
-        // Fetch teams (for selection)
-        const teamRes = await fetch('http://localhost:5000/api/teams', {
-          headers: { 'Authorization': `Bearer ${token}` },
-        });
-        if (!teamRes.ok) throw new Error('Failed to load teams');
-        const teamData = await teamRes.json();
-        setTeams(Array.isArray(teamData) ? teamData : teamData.teams || []);
-
-      } catch (err) {
-        console.error(err);
-        setError(err.message || 'Failed to load data');
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchData();
   }, []);
 
@@ -83,7 +89,7 @@ export default function TournamentsAndLeagues() {
     fetchStandings();
   }, [selectedTournament]);
 
-  const handleCreateTournament = async (e) => {
+  const handleSaveTournament = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -96,8 +102,14 @@ export default function TournamentsAndLeagues() {
         teamIds: formData.teamIds.length > 0 ? formData.teamIds : undefined,
       };
 
-      const res = await fetch('http://localhost:5000/api/tournaments/create', {
-        method: 'POST',
+      const url = isEditing
+        ? `http://localhost:5000/api/tournaments/${editingTournamentId}`
+        : 'http://localhost:5000/api/tournaments';
+
+      const method = isEditing ? 'PUT' : 'POST';
+
+      const res = await fetch(url, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
@@ -107,13 +119,17 @@ export default function TournamentsAndLeagues() {
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to create tournament');
+        throw new Error(errData.error || (isEditing ? 'Failed to update tournament' : 'Failed to create tournament'));
       }
 
       const result = await res.json();
 
+      // refresh list from server to keep canonical state
+      await fetchData();
+
       setShowCreateModal(false);
-      setTournaments(prev => [...prev, result.tournament]);
+      setIsEditing(false);
+      setEditingTournamentId(null);
       setFormData({
         name: '',
         season: '',
@@ -123,10 +139,61 @@ export default function TournamentsAndLeagues() {
         maxPlayers: 18,
         teamIds: [],
       });
-
-      alert('Tournament created successfully!');
+      setNotification({ message: isEditing ? 'Tournament updated successfully!' : 'Tournament created successfully!', type: 'success' });
+      setTimeout(() => setNotification(null), 3500);
     } catch (err) {
-      setError(err.message || 'Error creating tournament');
+      setError(err.message || (isEditing ? 'Error updating tournament' : 'Error creating tournament'));
+    }
+  };
+
+  const handleEditClick = (tournament) => {
+    setIsEditing(true);
+    setEditingTournamentId(tournament.id);
+    setFormData({
+      name: tournament.name || '',
+      season: tournament.season || '',
+      startDate: tournament.startDate ? new Date(tournament.startDate).toISOString().slice(0,10) : '',
+      endDate: tournament.endDate ? new Date(tournament.endDate).toISOString().slice(0,10) : '',
+      sponsors: tournament.sponsors || '',
+      maxPlayers: tournament.maxPlayers || 18,
+      teamIds: (tournament.teams || []).map(team => team.id) || [],
+    });
+    setShowCreateModal(true);
+  };
+
+  const handleDeleteTournament = async (id) => {
+    if (!confirm('Are you sure you want to delete this tournament?')) return;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`http://localhost:5000/api/tournaments/${id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to delete tournament');
+      await fetchData();
+      setNotification({ message: 'Tournament deleted', type: 'success' });
+      setTimeout(() => setNotification(null), 3000);
+    } catch (err) {
+      setError(err.message || 'Error deleting tournament');
+    }
+  };
+
+  const handleViewDetails = async (id) => {
+    setDetailLoading(true);
+    setDetailTournament(null);
+    setShowDetailModal(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`http://localhost:5000/api/tournaments/${id}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to load tournament details');
+      const data = await res.json();
+      setDetailTournament(data.tournament || data);
+    } catch (err) {
+      setError(err.message || 'Failed to load details');
+    } finally {
+      setDetailLoading(false);
     }
   };
 
@@ -137,6 +204,12 @@ export default function TournamentsAndLeagues() {
 
   return (
     <div className="p-6 md:p-10 space-y-8">
+      {/* Notification */}
+      {notification && (
+        <div className={`fixed right-6 top-6 z-50 max-w-xs px-4 py-3 rounded-lg shadow-lg ${notification.type === 'success' ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
+          {notification.message}
+        </div>
+      )}
       {/* Header + Tabs */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -230,13 +303,13 @@ export default function TournamentsAndLeagues() {
                     </div>
 
                     <div className="mt-6 flex gap-3">
-                      <button className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium py-2 rounded-lg transition">
+                      <button onClick={() => handleViewDetails(t.id)} className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium py-2 rounded-lg transition">
                         View Details
                       </button>
-                      <button className="p-2 text-gray-600 hover:text-indigo-700 rounded hover:bg-indigo-50 transition">
+                      <button onClick={() => handleEditClick(t)} className="p-2 text-gray-600 hover:text-indigo-700 rounded hover:bg-indigo-50 transition" title="Edit">
                         <Edit size={18} />
                       </button>
-                      <button className="p-2 text-red-600 hover:text-red-800 rounded hover:bg-red-50 transition">
+                      <button onClick={() => handleDeleteTournament(t.id)} className="p-2 text-red-600 hover:text-red-800 rounded hover:bg-red-50 transition" title="Delete">
                         <Trash2 size={18} />
                       </button>
                     </div>
@@ -380,7 +453,7 @@ export default function TournamentsAndLeagues() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateTournament} className="p-6 space-y-6">
+            <form onSubmit={handleSaveTournament} className="p-6 space-y-6">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Tournament Name *</label>
                 <input
@@ -485,10 +558,98 @@ export default function TournamentsAndLeagues() {
                   className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition font-medium shadow-sm flex items-center gap-2"
                 >
                   <Save size={18} />
-                  Create Tournament
+                  {isEditing ? 'Save Changes' : 'Create Tournament'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Detail Modal */}
+      {showDetailModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b flex justify-between items-center sticky top-0 bg-white z-10">
+              <h2 className="text-2xl font-bold text-gray-900">Tournament Details</h2>
+              <button 
+                onClick={() => { setShowDetailModal(false); setDetailTournament(null); }}
+                className="text-gray-500 hover:text-gray-700 transition p-1 rounded-full hover:bg-gray-100"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="p-6">
+              {detailLoading ? (
+                <div className="flex justify-center items-center h-48">
+                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+                </div>
+              ) : detailTournament ? (
+                <div className="space-y-6">
+                  <div className="flex items-start justify-between gap-6">
+                    <div>
+                      <h3 className="text-2xl font-bold text-gray-900">{detailTournament.name}</h3>
+                      <div className="flex items-center gap-3 mt-2">
+                        <span className="text-sm text-gray-600">Season: <span className="font-semibold text-gray-800">{detailTournament.season}</span></span>
+                        <span className={`px-2 py-1 text-xs font-semibold rounded ${detailTournament.isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'}`}>{detailTournament.isActive ? 'Active' : 'Ended'}</span>
+                      </div>
+                      <p className="text-sm text-gray-600 mt-3">{detailTournament.sponsors || 'No sponsors'}</p>
+                      <p className="text-sm text-gray-600">{detailTournament.startDate ? new Date(detailTournament.startDate).toLocaleDateString() : '—'} — {detailTournament.endDate ? new Date(detailTournament.endDate).toLocaleDateString() : '—'}</p>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-sm text-gray-500">Teams</div>
+                      <div className="mt-2 flex flex-wrap gap-2 justify-end">
+                        {(detailTournament.teams || []).length > 0 ? (
+                          detailTournament.teams.map(team => (
+                            <div key={team.id} className="flex items-center gap-2 bg-gray-50 border border-gray-100 rounded-full px-3 py-1 text-sm">
+                              <div className="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold" style={{backgroundColor: team.color || '#6B21A8'}}>
+                                {team.shortName ? team.shortName[0] : (team.name ? team.name[0] : '?')}
+                              </div>
+                              <div className="font-medium text-gray-800">{team.shortName || team.name}</div>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="text-sm text-gray-500">No teams linked</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="bg-white border border-gray-100 rounded-lg p-4">
+                      <h4 className="font-semibold text-gray-800 mb-3">Overview</h4>
+                      <div className="text-sm text-gray-600 space-y-2">
+                        <div><span className="font-medium text-gray-800">Total Teams:</span> {detailTournament.totalClubs || (detailTournament.teams ? detailTournament.teams.length : 0)}</div>
+                        <div><span className="font-medium text-gray-800">Max Players:</span> {detailTournament.maxPlayers || '—'}</div>
+                        <div><span className="font-medium text-gray-800">Created:</span> {detailTournament.createdAt ? new Date(detailTournament.createdAt).toLocaleDateString() : '—'}</div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-gray-100 rounded-lg p-4">
+                      <h4 className="font-semibold text-gray-800 mb-3">Recent Matches</h4>
+                      {detailTournament.matches && detailTournament.matches.length > 0 ? (
+                        <div className="space-y-3">
+                          {detailTournament.matches.map(m => (
+                            <div key={m.id} className="p-3 border rounded-lg flex items-center justify-between">
+                              <div>
+                                <div className="font-medium">{m.homeTeam?.name || 'Home'} <span className="text-gray-400">vs</span> {m.awayTeam?.name || 'Away'}</div>
+                                <div className="text-sm text-gray-500">{m.date ? new Date(m.date).toLocaleString() : 'Date TBA'}</div>
+                              </div>
+                              <div className="text-lg font-semibold text-gray-800">{m.homeScore != null && m.awayScore != null ? `${m.homeScore} - ${m.awayScore}` : (m.score || '')}</div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-sm text-gray-500">No matches available</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center text-gray-500">Failed to load details</div>
+              )}
+            </div>
           </div>
         </div>
       )}
