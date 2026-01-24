@@ -72,7 +72,12 @@ export default function AdminLayout() {
         <div className="p-6 border-b border-white/10 flex items-center gap-3">
           <ShieldCheck size={32} className="text-purple-300" />
           <div>
-            <h1 className="text-xl font-bold">Admin Dashboard</h1>
+           <h1
+            onClick={() => window.location.href = 'http://localhost:5173/admin/dashboard'}
+            className="text-3xl font-bold text-white hover:text-indigo-600 transition cursor-pointer mb-2"
+          >
+            Admin Dashboard
+          </h1>
             <p className="text-sm text-purple-200 opacity-80">ASTU Premier League</p>
           </div>
         </div>
