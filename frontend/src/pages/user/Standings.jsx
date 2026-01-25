@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { 
   Trophy, Calendar, Users, MapPin, Target, Zap, Star, TrendingUp, 
   BarChart3, Award, Crown, Shield, ChevronRight, Filter, Search,
-  Clock, TrendingDown, Users2, Home, Away, Share2, Download, Eye
+  Clock, TrendingDown, Users2, Home, Share2, Download, Eye
 } from 'lucide-react';
 
 export default function Tournaments() {
