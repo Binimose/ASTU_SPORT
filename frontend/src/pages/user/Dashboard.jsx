@@ -7,18 +7,14 @@ import {
   Users,
   AlertCircle,
   ArrowRight,
-  Loader2,
   BarChart3,
   Target,
   Gamepad2,
   Shield,
   TrendingUp,
   Star,
-  Soccer,
-  Whistle,
   Shirt,
   Zap,
-  TrendingDown,
   MapPin
 } from 'lucide-react';
 
