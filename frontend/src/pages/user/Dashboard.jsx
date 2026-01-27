@@ -398,25 +398,6 @@ export default function Dashboard() {
               </p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              <button 
-                style={{ 
-                  padding: '8px 16px',
-                  background: 'rgba(0, 204, 102, 0.1)',
-                  border: '1px solid rgba(0, 204, 102, 0.3)',
-                  color: '#00cc66',
-                  borderRadius: '20px',
-                  fontSize: '14px',
-                  fontWeight: '600',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-                onClick={() => handleQuickAction('join-team')}
-              >
-                <Shirt style={{ width: '16px', height: '16px' }} />
-                JOIN TEAM
-              </button>
               <div style={{
                 width: '48px',
                 height: '48px',
@@ -451,15 +432,7 @@ export default function Dashboard() {
               <Calendar style={{ width: '18px', height: '18px' }} />
               SCHEDULE MATCH
             </button>
-            <button 
-              style={secondaryButtonStyle}
-              onMouseEnter={(e) => Object.assign(e.currentTarget.style, secondaryButtonHoverStyle)}
-              onMouseLeave={(e) => Object.assign(e.currentTarget.style, secondaryButtonStyle)}
-              onClick={() => handleQuickAction('create-team')}
-            >
-              <Users style={{ width: '18px', height: '18px' }} />
-              CREATE TEAM
-            </button>
+           
             <button 
               style={secondaryButtonStyle}
               onMouseEnter={(e) => Object.assign(e.currentTarget.style, secondaryButtonHoverStyle)}

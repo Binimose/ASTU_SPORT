@@ -12,7 +12,10 @@ export default function TeamsAndParticipants() {
   const [teams, setTeams] = useState([]);
   const [participants, setParticipants] = useState([]);
   const [tournaments, setTournaments] = useState([]);
+  const [selectedTournamentId, setSelectedTournamentId] = useState('');
+  const [selectedTournament, setSelectedTournament] = useState(null);
   const [availableCoaches, setAvailableCoaches] = useState([]);
+  const [registeredUsers, setRegisteredUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -24,6 +27,8 @@ export default function TeamsAndParticipants() {
   const [showEditParticipantModal, setShowEditParticipantModal] = useState(false);
   const [showDeleteParticipantModal, setShowDeleteParticipantModal] = useState(false);
   const [showAddParticipantModal, setShowAddParticipantModal] = useState(false);
+  const [showTeamMembersModal, setShowTeamMembersModal] = useState(false);
+  const [teamMembersModalTeam, setTeamMembersModalTeam] = useState(null);
   
   // Selected items
   const [selectedTeam, setSelectedTeam] = useState(null);
@@ -53,6 +58,7 @@ export default function TeamsAndParticipants() {
     email: '',
     phone: '',
     role: 'player',
+    userId: '',
     teamId: '',
     jerseyNumber: '',
     position: ''
@@ -124,48 +130,78 @@ export default function TeamsAndParticipants() {
   const endIndex = Math.min(startIndex + itemsPerPage, sortedParticipants.length);
   const currentParticipants = sortedParticipants.slice(startIndex, endIndex);
 
-  // Fetch initial data
+  // Fetch tournaments initially; teams/participants load per selected tournament
   useEffect(() => {
-    const fetchData = async () => {
+    const fetchTournaments = async () => {
       setLoading(true);
       setError('');
       try {
         const token = localStorage.getItem('token');
         if (!token) throw new Error('Not authenticated');
 
-        // Tournaments
         const tourRes = await fetch('http://localhost:5000/api/tournaments', {
           headers: { 'Authorization': `Bearer ${token}` },
         });
         if (!tourRes.ok) throw new Error('Failed to load tournaments');
         const tourData = await tourRes.json();
-        setTournaments(Array.isArray(tourData) ? tourData : []);
 
-        // Teams
-        const teamRes = await fetch('http://localhost:5000/api/teams', {
+        const resolvedTournaments = Array.isArray(tourData) ? tourData : (tourData.tournaments || tourData.tournaments || []);
+        setTournaments(resolvedTournaments || []);
+
+        if (resolvedTournaments && resolvedTournaments.length > 0) {
+          setSelectedTournamentId(prev => prev || resolvedTournaments[0].id);
+          setSelectedTournament(prev => prev || resolvedTournaments[0]);
+        }
+      } catch (err) {
+        setError(err.message || 'Failed to load tournaments');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchTournaments();
+  }, []);
+
+  // Load teams, participants and coaches for the selected tournament
+  useEffect(() => {
+    if (!selectedTournamentId) return;
+
+    const fetchTournamentData = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const token = localStorage.getItem('token');
+        if (!token) throw new Error('Not authenticated');
+
+        const teamRes = await fetch(`http://localhost:5000/api/teams?tournamentId=${selectedTournamentId}`, {
           headers: { 'Authorization': `Bearer ${token}` },
         });
         if (!teamRes.ok) throw new Error('Failed to load teams');
         const teamData = await teamRes.json();
         setTeams(Array.isArray(teamData) ? teamData : teamData.teams || []);
 
-        // Participants
-        const partRes = await fetch('http://localhost:5000/api/participants', {
+        const partRes = await fetch(`http://localhost:5000/api/participants?tournamentId=${selectedTournamentId}`, {
           headers: { 'Authorization': `Bearer ${token}` },
         });
         if (!partRes.ok) throw new Error('Failed to load participants');
         const partData = await partRes.json();
         setParticipants(Array.isArray(partData) ? partData : partData.participants || []);
 
-        // Available coaches (users with coach role)
         const coachesRes = await fetch('http://localhost:5000/api/users?role=coach', {
           headers: { 'Authorization': `Bearer ${token}` },
         });
         if (coachesRes.ok) {
           const coachesData = await coachesRes.json();
-          setAvailableCoaches(Array.isArray(coachesData) ? coachesData : []);
+          setAvailableCoaches(Array.isArray(coachesData) ? coachesData : coachesData.users || []);
         }
-
+        // also fetch registered users for participant selection
+        const usersRes = await fetch('http://localhost:5000/api/admin/users', {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        if (usersRes.ok) {
+          const usersData = await usersRes.json();
+          setRegisteredUsers(Array.isArray(usersData) ? usersData : usersData.users || []);
+        }
       } catch (err) {
         setError(err.message || 'Failed to load data');
       } finally {
@@ -173,8 +209,8 @@ export default function TeamsAndParticipants() {
       }
     };
 
-    fetchData();
-  }, []);
+    fetchTournamentData();
+  }, [selectedTournamentId]);
 
   // Team Functions
   const handleCreateTeam = async (e) => {
@@ -262,6 +298,7 @@ export default function TeamsAndParticipants() {
     setError('');
 
     try {
+      if (!selectedTeam || !selectedTeam.id) throw new Error('No team selected');
       const token = localStorage.getItem('token');
       const res = await fetch(`http://localhost:5000/api/teams/${selectedTeam.id}`, {
         method: 'DELETE',
@@ -271,8 +308,15 @@ export default function TeamsAndParticipants() {
       });
 
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to delete team');
+        let errMsg = `Failed to delete team (status ${res.status})`;
+        try {
+          const errData = await res.json();
+          errMsg = errData.error || errData.message || errMsg;
+        } catch (parseErr) {
+          console.error('Failed to parse delete team error body', parseErr);
+        }
+        console.error('Delete team failed', res.status);
+        throw new Error(errMsg);
       }
 
       setTeams(prev => prev.filter(team => team.id !== selectedTeam.id));
@@ -315,13 +359,89 @@ export default function TeamsAndParticipants() {
 
     try {
       const token = localStorage.getItem('token');
+
+      // prefer existing user if selected
+      // ensure we have a userId — prefer explicit selection, else try match by email
+      let userId = newParticipantForm.userId;
+      if (!userId && newParticipantForm.email) {
+        const found = registeredUsers.find(u => (u.email || '').toLowerCase() === newParticipantForm.email.toLowerCase());
+        if (found) userId = found.id;
+      }
+
+      if (!userId) {
+        // create a team-member record (no User account)
+        const tmRes = await fetch('http://localhost:5000/api/team-members', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            teamId: newParticipantForm.teamId,
+            tournamentId: selectedTournamentId,
+            fullName: newParticipantForm.fullName,
+            email: newParticipantForm.email,
+            phone: newParticipantForm.phone,
+            role: newParticipantForm.role,
+            jerseyNumber: newParticipantForm.jerseyNumber || null,
+            position: newParticipantForm.position || null,
+          }),
+        });
+
+        if (!tmRes.ok) {
+          const err = await tmRes.json().catch(() => ({}));
+          throw new Error(err.error || err.message || 'Failed to add team member');
+        }
+
+        const created = await tmRes.json();
+        const member = created.member;
+
+        // Map team member to participant-like object for UI
+        const participantLike = {
+          id: member.id,
+          user: { fullName: member.fullName, email: member.email },
+          teamId: member.teamId,
+          tournamentId: member.tournamentId,
+          jerseyNumber: member.jerseyNumber,
+          position: member.position,
+          coachedTeamId: member.role === 'coach' ? member.teamId : null,
+        };
+
+        setParticipants(prev => [...prev, participantLike]);
+        setShowAddParticipantModal(false);
+        setNewParticipantForm({
+          fullName: '',
+          email: '',
+          phone: '',
+          role: 'player',
+          userId: '',
+          teamId: '',
+          jerseyNumber: '',
+          position: ''
+        });
+
+        setSuccess('Participant added successfully!');
+        setTimeout(() => setSuccess(''), 3000);
+
+        return;
+      }
+
+      const payload = {
+        userId,
+        teamId: newParticipantForm.teamId,
+        tournamentId: selectedTournamentId,
+        jerseyNumber: newParticipantForm.jerseyNumber || null,
+        position: newParticipantForm.position || null,
+        isCoach: newParticipantForm.role === 'coach',
+      };
+
       const res = await fetch('http://localhost:5000/api/participants', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
         },
-        body: JSON.stringify(newParticipantForm),
+        body: JSON.stringify(payload),
       });
 
       if (!res.ok) {
@@ -337,6 +457,7 @@ export default function TeamsAndParticipants() {
         email: '',
         phone: '',
         role: 'player',
+        userId: '',
         teamId: '',
         jerseyNumber: '',
         position: ''
@@ -393,6 +514,7 @@ export default function TeamsAndParticipants() {
     setError('');
 
     try {
+      if (!selectedParticipant || !selectedParticipant.id) throw new Error('No participant selected');
       const token = localStorage.getItem('token');
       const res = await fetch(`http://localhost:5000/api/participants/${selectedParticipant.id}`, {
         method: 'DELETE',
@@ -402,8 +524,15 @@ export default function TeamsAndParticipants() {
       });
 
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to delete participant');
+        let errMsg = `Failed to delete participant (status ${res.status})`;
+        try {
+          const errData = await res.json();
+          errMsg = errData.error || errData.message || errMsg;
+        } catch (parseErr) {
+          console.error('Failed to parse delete participant error body', parseErr);
+        }
+        console.error('Delete participant failed', res.status);
+        throw new Error(errMsg);
       }
 
       setParticipants(prev => prev.filter(participant => participant.id !== selectedParticipant.id));
@@ -561,6 +690,23 @@ export default function TeamsAndParticipants() {
         </div>
 
         <div className="flex gap-3 bg-white/80 backdrop-blur-sm p-2 rounded-xl shadow-lg border border-gray-200">
+          <div className="flex items-center">
+            <select
+              value={selectedTournamentId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSelectedTournamentId(id);
+                const found = tournaments.find(t => String(t.id) === String(id));
+                setSelectedTournament(found || null);
+              }}
+              className="px-3 py-2 border border-gray-300 rounded-lg bg-white mr-2"
+            >
+              <option value="">All Tournaments</option>
+              {tournaments.map(t => (
+                <option key={t.id} value={t.id}>{t.name}{t.season ? ` (${t.season})` : ''}</option>
+              ))}
+            </select>
+          </div>
           <button
             onClick={() => setActiveTab('teams')}
             className={`px-6 py-3 rounded-lg font-medium transition-all duration-300 transform hover:scale-105 ${
@@ -694,13 +840,20 @@ export default function TeamsAndParticipants() {
                     </div>
 
                     <div className="flex gap-3 pt-4 border-t border-gray-100">
-                      <button 
-                        onClick={() => openEditTeamModal(t)}
-                        className="flex-1 bg-gradient-to-r from-indigo-50 to-indigo-100 hover:from-indigo-100 hover:to-indigo-200 text-indigo-700 font-medium py-2.5 rounded-xl transition-all duration-300 hover:shadow-md flex items-center justify-center gap-2"
-                      >
-                        <Edit size={16} />
-                        Edit Team
-                      </button>
+                        <button 
+                          onClick={() => openEditTeamModal(t)}
+                          className="flex-1 bg-gradient-to-r from-indigo-50 to-indigo-100 hover:from-indigo-100 hover:to-indigo-200 text-indigo-700 font-medium py-2.5 rounded-xl transition-all duration-300 hover:shadow-md flex items-center justify-center gap-2"
+                        >
+                          <Edit size={16} />
+                          Edit Team
+                        </button>
+                        <button 
+                          onClick={() => { setTeamMembersModalTeam(t); setShowTeamMembersModal(true); }}
+                          className="flex-1 bg-gradient-to-r from-green-50 to-emerald-50 hover:from-green-100 hover:to-emerald-100 text-emerald-700 font-medium py-2.5 rounded-xl transition-all duration-300 hover:shadow-md flex items-center justify-center gap-2"
+                        >
+                          <Users size={16} />
+                          View Members
+                        </button>
                       <button 
                         onClick={() => openDeleteTeamModal(t)}
                         className="p-2.5 text-red-600 hover:text-red-700 rounded-xl hover:bg-red-50 transition-all duration-300 group"
@@ -1099,6 +1252,29 @@ export default function TeamsAndParticipants() {
             <form onSubmit={handleCreateTeam} className="p-8 space-y-8">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div className="space-y-6">
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-3">Existing Registered User (optional)</label>
+                      <select
+                        value={newParticipantForm.userId}
+                        onChange={e => {
+                          const userId = e.target.value;
+                          const user = registeredUsers.find(u => String(u.id) === String(userId));
+                          setNewParticipantForm(prev => ({
+                            ...prev,
+                            userId: userId || '',
+                            fullName: user ? user.fullName : '',
+                            email: user ? user.email : '',
+                            phone: user ? user.phone || '' : prev.phone,
+                          }));
+                        }}
+                        className="w-full px-5 py-4 border-2 border-gray-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 transition-all duration-300 appearance-none bg-white"
+                      >
+                        <option value="">Select existing user</option>
+                        {registeredUsers.map(u => (
+                          <option key={u.id} value={u.id}>{u.fullName} ({u.email})</option>
+                        ))}
+                      </select>
+                    </div>
                   <div>
                     <label className="block text-sm font-semibold text-gray-700 mb-3">Team Name *</label>
                     <input
@@ -1477,7 +1653,8 @@ export default function TeamsAndParticipants() {
                       onChange={e => setNewParticipantForm({...newParticipantForm, fullName: e.target.value})}
                       className="w-full px-5 py-4 border-2 border-gray-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 transition-all duration-300"
                       placeholder="Enter full name"
-                      required
+                      required={!newParticipantForm.userId}
+                      disabled={!!newParticipantForm.userId}
                     />
                   </div>
 
@@ -1489,7 +1666,8 @@ export default function TeamsAndParticipants() {
                       onChange={e => setNewParticipantForm({...newParticipantForm, email: e.target.value})}
                       className="w-full px-5 py-4 border-2 border-gray-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 transition-all duration-300"
                       placeholder="participant@example.com"
-                      required
+                      required={!newParticipantForm.userId}
+                      disabled={!!newParticipantForm.userId}
                     />
                   </div>
 
@@ -1597,6 +1775,59 @@ export default function TeamsAndParticipants() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Team Members Modal */}
+      {showTeamMembersModal && teamMembersModalTeam && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[80vh] overflow-y-auto animate-slideUp">
+            <div className="sticky top-0 bg-white z-10 rounded-t-3xl border-b border-gray-200 p-6 flex justify-between items-center">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900">Team Members — {teamMembersModalTeam.name}</h2>
+                <p className="text-gray-600 mt-1">Members registered for this team</p>
+              </div>
+              <button 
+                onClick={() => { setShowTeamMembersModal(false); setTeamMembersModalTeam(null); }}
+                className="p-3 hover:bg-gray-100 rounded-full transition-colors duration-200"
+              >
+                <X size={24} className="text-gray-500" />
+              </button>
+            </div>
+
+            <div className="p-6">
+              {participants.filter(p => p.teamId === teamMembersModalTeam.id).length === 0 ? (
+                <div className="text-center p-12 bg-white/80 rounded-xl border border-gray-200">
+                  <p className="text-gray-500">No members found for this team.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-gray-200">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Jersey</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Position</th>
+                      </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                      {participants.filter(p => p.teamId === teamMembersModalTeam.id).map(p => (
+                        <tr key={p.id}>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{p.user?.fullName}</td>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{p.user?.email}</td>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{p.coachedTeamId ? 'Coach' : 'Player'}</td>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{p.jerseyNumber || '—'}</td>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{p.position || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1780,7 +2011,7 @@ export default function TeamsAndParticipants() {
       )}
       
       {/* Add custom animations */}
-      <style jsx global>{`
+      <style>{`
         @keyframes fadeIn {
           from { opacity: 0; }
           to { opacity: 1; }
